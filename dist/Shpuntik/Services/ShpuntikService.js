@@ -12,16 +12,42 @@ import { AiInteractor } from './AiInteractor.js';
 import { AiPromptGenerator } from './AiPromptGenerator.js';
 import { AiResponseParser } from './AiResponseParser.js';
 import { TASK_CRITERIA } from '../Criteria/TaskCriteria.js';
+import { UserRepository } from '../../Users/Data/UserRepository.js';
+import { WrongRoleError } from '../../Core/Errors/WrongRoleError.js';
+import { UnauthorizedError } from '../../Core/Errors/UnauthorizedError.js';
+import { isShpuntikAllowedMentorEmail } from '../Constants/ShpuntikMentors.js';
 export class ShpuntikService {
     assignedWorkService;
+    userRepository;
     aiInteractor;
     aiPromptGenerator;
     aiResponseParser;
     constructor() {
         this.assignedWorkService = new AssignedWorkService();
+        this.userRepository = new UserRepository();
         this.aiInteractor = new AiInteractor();
         this.aiPromptGenerator = new AiPromptGenerator();
         this.aiResponseParser = new AiResponseParser();
+    }
+    /**
+     * Teachers can always use Shpuntik.
+     * Mentors can use it only if they are in the allowlist and the work is assigned to them.
+     */
+    async assertCanUse(credentials, workId) {
+        if (credentials.role === 'teacher') {
+            return;
+        }
+        if (credentials.role !== 'mentor') {
+            throw new WrongRoleError();
+        }
+        const user = await this.userRepository.findOne({ id: credentials.userId });
+        if (!user || !isShpuntikAllowedMentorEmail(user.email)) {
+            throw new WrongRoleError();
+        }
+        const work = await this.assignedWorkService.getWorkById(workId, 'mentor');
+        if (!work.mentorIds?.includes(credentials.userId)) {
+            throw new UnauthorizedError();
+        }
     }
     async checkTask(workId, taskId) {
         const work = await this.getCheckableWork(workId);

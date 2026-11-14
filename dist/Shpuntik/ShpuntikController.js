@@ -23,9 +23,9 @@ let ShpuntikController = class ShpuntikController {
     async checkTask(context) {
         try {
             await Asserts.isAuthenticated(context);
-            Asserts.teacher(context);
             const workId = this.shpuntikValidator.parseId(context.params.workId);
             const taskId = this.shpuntikValidator.parseId(context.params.taskId);
+            await this.shpuntikService.assertCanUse(context.credentials, workId);
             await this.shpuntikService.checkTask(workId, taskId);
             return new ApiResponse();
         }
@@ -36,9 +36,9 @@ let ShpuntikController = class ShpuntikController {
     async removeComment(context) {
         try {
             await Asserts.isAuthenticated(context);
-            Asserts.teacher(context);
             const workId = this.shpuntikValidator.parseId(context.params.workId);
             const taskId = this.shpuntikValidator.parseId(context.params.taskId);
+            await this.shpuntikService.assertCanUse(context.credentials, workId);
             await this.shpuntikService.removeComment(workId, taskId);
             return new ApiResponse();
         }

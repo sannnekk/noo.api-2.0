@@ -20,9 +20,10 @@ export class ShpuntikController {
   async checkTask(context: Context): Promise<ApiResponse> {
     try {
       await Asserts.isAuthenticated(context)
-      Asserts.teacher(context)
       const workId = this.shpuntikValidator.parseId(context.params.workId)
       const taskId = this.shpuntikValidator.parseId(context.params.taskId)
+
+      await this.shpuntikService.assertCanUse(context.credentials!, workId)
 
       await this.shpuntikService.checkTask(workId, taskId)
 
@@ -36,9 +37,10 @@ export class ShpuntikController {
   async removeComment(context: Context): Promise<ApiResponse> {
     try {
       await Asserts.isAuthenticated(context)
-      Asserts.teacher(context)
       const workId = this.shpuntikValidator.parseId(context.params.workId)
       const taskId = this.shpuntikValidator.parseId(context.params.taskId)
+
+      await this.shpuntikService.assertCanUse(context.credentials!, workId)
 
       await this.shpuntikService.removeComment(workId, taskId)
 
