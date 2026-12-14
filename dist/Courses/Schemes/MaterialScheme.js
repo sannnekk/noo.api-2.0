@@ -14,7 +14,9 @@ export const MaterialScheme = z.object({
     isActive: z.boolean().optional(),
     description: z.string().nullable().optional(),
     content: DeltaScheme,
-    files: z.array(MediaScheme),
+    files: z.array(MediaScheme.extend({
+        src: z.string().min(1, 'Файл не загружен до конца, загрузите его заново'),
+    })),
     poll: z
         .object({
         id: z.string().ulid(),
