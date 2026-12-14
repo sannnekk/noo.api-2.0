@@ -4,6 +4,14 @@ import { Pagination } from './Pagination.js';
 import { NotFoundError } from '../Errors/NotFoundError.js';
 import { AlreadyExistError } from '../Errors/AlreadyExistError.js';
 /**
+ * Unique constraint violation: Postgres (23505) or MySQL (ER_DUP_ENTRY / 1062)
+ */
+function isDuplicateKeyError(error) {
+    return (error?.code === '23505' ||
+        error?.code === 'ER_DUP_ENTRY' ||
+        error?.errno === 1062);
+}
+/**
  * Generic repository class to use for all repositories
  */
 export class Repository {
@@ -44,7 +52,7 @@ export class Repository {
             return (await this.repository.save(model));
         }
         catch (error) {
-            if (error?.code === '23505') {
+            if (isDuplicateKeyError(error)) {
                 throw new AlreadyExistError();
             }
             throw error;
@@ -62,7 +70,7 @@ export class Repository {
             return this.repository.save(models);
         }
         catch (error) {
-            if (error?.code === '23505') {
+            if (isDuplicateKeyError(error)) {
                 throw new AlreadyExistError();
             }
             throw error;
@@ -90,7 +98,7 @@ export class Repository {
             return saved;
         }
         catch (error) {
-            if (error?.code === '23505') {
+            if (isDuplicateKeyError(error)) {
                 throw new AlreadyExistError();
             }
             throw error;
@@ -116,7 +124,7 @@ export class Repository {
             await this.repository.save(data);
         }
         catch (error) {
-            if (error?.code === '23505') {
+            if (isDuplicateKeyError(error)) {
                 throw new AlreadyExistError();
             }
             throw error;

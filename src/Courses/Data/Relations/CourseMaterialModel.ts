@@ -105,6 +105,13 @@ export class CourseMaterialModel extends Model implements CourseMaterial {
   isPinned!: boolean
 
   @Column({
+    name: 'is_mobile_visible',
+    type: 'boolean',
+    default: true,
+  })
+  isMobileVisible!: boolean
+
+  @Column({
     name: 'title_color',
     type: 'varchar',
     nullable: true,

@@ -39,6 +39,8 @@ import { isAutomaticallyCheckable } from '../Utils/Task'
 import { workAlreadyChecked, workAlreadyMade } from '../Utils/AssignedWork'
 import { AssignedWorkAnswer } from '../Data/Relations/AssignedWorkAnswer'
 import { WorkIsNotCheckedYetError } from '../Errors/WorkIsNotCheckedYetError'
+import { AssignedWorkCommentModel } from '../Data/Relations/AssignedWorkCommentModel'
+import { AlreadyExistError } from '@modules/Core/Errors/AlreadyExistError'
 
 export class AssignedWorkService {
   private readonly taskService: TaskService
@@ -426,9 +428,9 @@ export class AssignedWorkService {
     }
 
     foundWork.solvedAt = Dates.now()
-    foundWork.comments = this.taskService.automatedCheck(
-      work.tasks,
-      solveOptions.answers
+    foundWork.comments = await this.resolveCommentIds(
+      foundWork.id,
+      this.taskService.automatedCheck(work.tasks, solveOptions.answers)
     )
     foundWork.answers = solveOptions.answers.map((a) =>
       foundWork.comments.some((c) => c.taskId === a.taskId)
@@ -515,7 +517,10 @@ export class AssignedWorkService {
     }
 
     foundWork.answers = checkOptions.answers || []
-    foundWork.comments = checkOptions.comments || []
+    foundWork.comments = await this.resolveCommentIds(
+      foundWork.id,
+      checkOptions.comments || []
+    )
     foundWork.checkedAt = Dates.now()
     foundWork.score = this.getScore(foundWork.comments)
     foundWork.maxScore = this.getMaxScore(work.tasks, foundWork.excludedTaskIds)
@@ -564,9 +569,9 @@ export class AssignedWorkService {
       throw new NotFoundError('Работа не найдена')
     }
 
-    foundWork.comments = this.taskService.automatedCheck(
-      work.tasks,
-      foundWork.answers
+    foundWork.comments = await this.resolveCommentIds(
+      foundWork.id,
+      this.taskService.automatedCheck(work.tasks, foundWork.answers)
     )
 
     foundWork.checkedAt = Dates.now()
@@ -615,7 +620,12 @@ export class AssignedWorkService {
     }
 
     foundWork.answers = saveOptions.answers
-    foundWork.comments = saveOptions.comments || foundWork.comments || []
+    if (saveOptions.comments) {
+      foundWork.comments = await this.resolveCommentIds(
+        foundWork.id,
+        saveOptions.comments
+      )
+    }
 
     await this.assignedWorkRepository.update(foundWork)
   }
@@ -676,16 +686,97 @@ export class AssignedWorkService {
       await this.assignedWorkRepository.setCheckInProgress(foundWork.id)
     }
 
-    if (comment.id) {
-      await this.commentRepository.update(comment)
-      return comment.id
+    return this.upsertTaskComment(foundWork.id, comment)
+  }
+
+  /**
+   * Creates or updates the comment of a task. A work has at most one comment per task,
+   * so the existing comment is found by taskId (the id sent by the client is not trusted).
+   */
+  private async upsertTaskComment(
+    assignedWorkId: AssignedWork['id'],
+    comment: AssignedWorkComment
+  ): Promise<AssignedWorkComment['id']> {
+    const findExisting = async () =>
+      (
+        await this.commentRepository.findAll({
+          assignedWork: { id: assignedWorkId } as AssignedWork,
+        })
+      ).find((c) => c.taskId === comment.taskId)
+
+    const existing = await findExisting()
+
+    if (existing) {
+      await this.commentRepository.update({ ...comment, id: existing.id })
+      return existing.id
     }
 
-    comment.assignedWork = { id: foundWork.id } as AssignedWork
+    try {
+      const data: Partial<AssignedWorkComment> = { ...comment }
+      delete data.id
 
-    const createdComment = await this.commentRepository.create(comment)
+      const createdComment = await this.commentRepository.create({
+        ...data,
+        assignedWork: { id: assignedWorkId } as AssignedWork,
+      } as AssignedWorkComment)
 
-    return createdComment.id
+      return createdComment.id
+    } catch (error) {
+      // a concurrent request created the comment in the meantime
+      if (!(error instanceof AlreadyExistError)) {
+        throw error
+      }
+
+      const created = await findExisting()
+
+      if (!created) {
+        throw error
+      }
+
+      await this.commentRepository.update({ ...comment, id: created.id })
+      return created.id
+    }
+  }
+
+  /**
+   * Makes the comments of a work safe to save via cascade: one comment per task,
+   * reusing the ids of the comments already stored for these tasks.
+   */
+  private async resolveCommentIds(
+    assignedWorkId: AssignedWork['id'],
+    comments: AssignedWorkComment[]
+  ): Promise<AssignedWorkComment[]> {
+    const existing = await this.commentRepository.findAll({
+      assignedWork: { id: assignedWorkId } as AssignedWork,
+    })
+
+    const existingIdByTask = new Map<string, string>()
+
+    for (const comment of existing) {
+      if (!existingIdByTask.has(comment.taskId)) {
+        existingIdByTask.set(comment.taskId, comment.id)
+      }
+    }
+
+    const byTask = new Map<string, AssignedWorkComment>()
+
+    for (const comment of comments) {
+      byTask.set(comment.taskId, comment)
+    }
+
+    return [...byTask.values()].map((comment) => {
+      const existingId = existingIdByTask.get(comment.taskId)
+
+      if (existingId) {
+        return new AssignedWorkCommentModel({ ...comment, id: existingId })
+      }
+
+      // never let a client-sent id point to a comment of another work
+      const data: Partial<AssignedWorkComment> = { ...comment }
+      delete data.id
+
+      return new AssignedWorkCommentModel(data)
+    })
   }
 
   public async saveWorkComments(
@@ -1010,22 +1101,8 @@ export class AssignedWorkService {
   ) {
     await this.assignedWorkRepository.setCheckInProgress(assignedWorkId)
 
-    // models generate an id on construction, so check the db to decide on create/update
-    const existingCommentIds = (
-      await this.commentRepository.findAll({
-        assignedWork: { id: assignedWorkId } as AssignedWork,
-      })
-    ).map((comment) => comment.id)
-
     for (const comment of comments) {
-      if (existingCommentIds.includes(comment.id)) {
-        await this.commentRepository.update(comment)
-        continue
-      }
-
-      comment.assignedWork = { id: assignedWorkId } as AssignedWork
-
-      await this.commentRepository.create(comment)
+      await this.upsertTaskComment(assignedWorkId, comment)
     }
   }
 

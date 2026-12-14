@@ -34,6 +34,7 @@ export const MaterialScheme = z.object({
         .optional(),
     isWorkAvailable: z.boolean().default(true),
     isPinned: z.boolean().default(false),
+    isMobileVisible: z.boolean().default(true),
     titleColor: z.string().nullable().optional(),
     workSolveDeadline: z.date().nullable().optional(),
     workCheckDeadline: z.date().nullable().optional(),

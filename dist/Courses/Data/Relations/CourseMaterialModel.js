@@ -39,6 +39,7 @@ let CourseMaterialModel = class CourseMaterialModel extends Model {
     workCheckDeadline;
     isWorkAvailable;
     isPinned;
+    isMobileVisible;
     titleColor;
     order;
     isActive;
@@ -121,6 +122,14 @@ __decorate([
     }),
     __metadata("design:type", Boolean)
 ], CourseMaterialModel.prototype, "isPinned", void 0);
+__decorate([
+    Column({
+        name: 'is_mobile_visible',
+        type: 'boolean',
+        default: true,
+    }),
+    __metadata("design:type", Boolean)
+], CourseMaterialModel.prototype, "isMobileVisible", void 0);
 __decorate([
     Column({
         name: 'title_color',

@@ -27,6 +27,8 @@ import { CantDeleteMadeWorkError } from '../Errors/CantDeleteMadeWorkError.js';
 import { isAutomaticallyCheckable } from '../Utils/Task.js';
 import { workAlreadyChecked, workAlreadyMade } from '../Utils/AssignedWork.js';
 import { WorkIsNotCheckedYetError } from '../Errors/WorkIsNotCheckedYetError.js';
+import { AssignedWorkCommentModel } from '../Data/Relations/AssignedWorkCommentModel.js';
+import { AlreadyExistError } from '../../Core/Errors/AlreadyExistError.js';
 export class AssignedWorkService {
     taskService;
     assignedWorkRepository;
@@ -275,7 +277,7 @@ export class AssignedWorkService {
             foundWork.solveStatus = 'made-in-deadline';
         }
         foundWork.solvedAt = Dates.now();
-        foundWork.comments = this.taskService.automatedCheck(work.tasks, solveOptions.answers);
+        foundWork.comments = await this.resolveCommentIds(foundWork.id, this.taskService.automatedCheck(work.tasks, solveOptions.answers));
         foundWork.answers = solveOptions.answers.map((a) => foundWork.comments.some((c) => c.taskId === a.taskId)
             ? { ...a, isSubmitted: true }
             : a);
@@ -326,7 +328,7 @@ export class AssignedWorkService {
             foundWork.checkStatus = 'checked-in-deadline';
         }
         foundWork.answers = checkOptions.answers || [];
-        foundWork.comments = checkOptions.comments || [];
+        foundWork.comments = await this.resolveCommentIds(foundWork.id, checkOptions.comments || []);
         foundWork.checkedAt = Dates.now();
         foundWork.score = this.getScore(foundWork.comments);
         foundWork.maxScore = this.getMaxScore(work.tasks, foundWork.excludedTaskIds);
@@ -355,7 +357,7 @@ export class AssignedWorkService {
         if (!work) {
             throw new NotFoundError('Работа не найдена');
         }
-        foundWork.comments = this.taskService.automatedCheck(work.tasks, foundWork.answers);
+        foundWork.comments = await this.resolveCommentIds(foundWork.id, this.taskService.automatedCheck(work.tasks, foundWork.answers));
         foundWork.checkedAt = Dates.now();
         foundWork.score = this.getScore(foundWork.comments);
         await this.assignedWorkRepository.update(foundWork);
@@ -390,7 +392,9 @@ export class AssignedWorkService {
             return this.assignedWorkRepository.update(foundWork);
         }
         foundWork.answers = saveOptions.answers;
-        foundWork.comments = saveOptions.comments || foundWork.comments || [];
+        if (saveOptions.comments) {
+            foundWork.comments = await this.resolveCommentIds(foundWork.id, saveOptions.comments);
+        }
         await this.assignedWorkRepository.update(foundWork);
     }
     async saveAnswer(assignedWorkId, answer, userId, userRole) {
@@ -425,13 +429,71 @@ export class AssignedWorkService {
         if (isMentor) {
             await this.assignedWorkRepository.setCheckInProgress(foundWork.id);
         }
-        if (comment.id) {
-            await this.commentRepository.update(comment);
-            return comment.id;
+        return this.upsertTaskComment(foundWork.id, comment);
+    }
+    /**
+     * Creates or updates the comment of a task. A work has at most one comment per task,
+     * so the existing comment is found by taskId (the id sent by the client is not trusted).
+     */
+    async upsertTaskComment(assignedWorkId, comment) {
+        const findExisting = async () => (await this.commentRepository.findAll({
+            assignedWork: { id: assignedWorkId },
+        })).find((c) => c.taskId === comment.taskId);
+        const existing = await findExisting();
+        if (existing) {
+            await this.commentRepository.update({ ...comment, id: existing.id });
+            return existing.id;
         }
-        comment.assignedWork = { id: foundWork.id };
-        const createdComment = await this.commentRepository.create(comment);
-        return createdComment.id;
+        try {
+            const data = { ...comment };
+            delete data.id;
+            const createdComment = await this.commentRepository.create({
+                ...data,
+                assignedWork: { id: assignedWorkId },
+            });
+            return createdComment.id;
+        }
+        catch (error) {
+            // a concurrent request created the comment in the meantime
+            if (!(error instanceof AlreadyExistError)) {
+                throw error;
+            }
+            const created = await findExisting();
+            if (!created) {
+                throw error;
+            }
+            await this.commentRepository.update({ ...comment, id: created.id });
+            return created.id;
+        }
+    }
+    /**
+     * Makes the comments of a work safe to save via cascade: one comment per task,
+     * reusing the ids of the comments already stored for these tasks.
+     */
+    async resolveCommentIds(assignedWorkId, comments) {
+        const existing = await this.commentRepository.findAll({
+            assignedWork: { id: assignedWorkId },
+        });
+        const existingIdByTask = new Map();
+        for (const comment of existing) {
+            if (!existingIdByTask.has(comment.taskId)) {
+                existingIdByTask.set(comment.taskId, comment.id);
+            }
+        }
+        const byTask = new Map();
+        for (const comment of comments) {
+            byTask.set(comment.taskId, comment);
+        }
+        return [...byTask.values()].map((comment) => {
+            const existingId = existingIdByTask.get(comment.taskId);
+            if (existingId) {
+                return new AssignedWorkCommentModel({ ...comment, id: existingId });
+            }
+            // never let a client-sent id point to a comment of another work
+            const data = { ...comment };
+            delete data.id;
+            return new AssignedWorkCommentModel(data);
+        });
     }
     async saveWorkComments(assignedWorkId, data, userId, userRole) {
         const foundWork = await this.getAssignedWork(assignedWorkId);
@@ -644,17 +706,8 @@ export class AssignedWorkService {
      */
     async saveAiComments(assignedWorkId, comments) {
         await this.assignedWorkRepository.setCheckInProgress(assignedWorkId);
-        // models generate an id on construction, so check the db to decide on create/update
-        const existingCommentIds = (await this.commentRepository.findAll({
-            assignedWork: { id: assignedWorkId },
-        })).map((comment) => comment.id);
         for (const comment of comments) {
-            if (existingCommentIds.includes(comment.id)) {
-                await this.commentRepository.update(comment);
-                continue;
-            }
-            comment.assignedWork = { id: assignedWorkId };
-            await this.commentRepository.create(comment);
+            await this.upsertTaskComment(assignedWorkId, comment);
         }
     }
     /**

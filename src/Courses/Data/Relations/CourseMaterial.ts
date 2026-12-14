@@ -17,6 +17,7 @@ export interface CourseMaterial {
   workId?: string
   isWorkAvailable: boolean
   isPinned: boolean
+  isMobileVisible: boolean
   titleColor: string
   workSolveDeadline: Date | null
   workCheckDeadline: Date | null

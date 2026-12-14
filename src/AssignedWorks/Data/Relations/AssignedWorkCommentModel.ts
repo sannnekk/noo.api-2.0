@@ -1,7 +1,7 @@
 import { DeltaContentType } from '@modules/Core/Data/DeltaContentType'
 import { Model } from '@modules/Core/Data/Model'
 import * as ULID from '@modules/Core/Data/Ulid'
-import { Column, Entity, ManyToOne, RelationId } from 'typeorm'
+import { Column, Entity, Index, ManyToOne, RelationId } from 'typeorm'
 import { WorkTaskModel } from '@modules/Works/Data/Relations/WorkTaskModel'
 import { WorkTask } from '@modules/Works/Data/Relations/WorkTask'
 import { AssignedWorkComment, DetailedScore } from './AssignedWorkComment'
@@ -10,6 +10,7 @@ import { AssignedWork } from '../AssignedWork'
 import { config } from '@modules/config'
 
 @Entity('assigned_work_comment')
+@Index('UQ_awc_work_task', ['assignedWork', 'task'], { unique: true })
 export class AssignedWorkCommentModel
   extends Model
   implements AssignedWorkComment

@@ -11,6 +11,17 @@ import { AlreadyExistError } from '../Errors/AlreadyExistError'
 import { SearchableModel } from './SearchableModel'
 import { RequestMeta } from '../Response/RequestMeta'
 
+/**
+ * Unique constraint violation: Postgres (23505) or MySQL (ER_DUP_ENTRY / 1062)
+ */
+function isDuplicateKeyError(error: any): boolean {
+  return (
+    error?.code === '23505' ||
+    error?.code === 'ER_DUP_ENTRY' ||
+    error?.errno === 1062
+  )
+}
+
 type ConstructableModel = { new (data?: Partial<Model>): Model }
 
 type RelationsType<T> = (
@@ -111,7 +122,7 @@ export abstract class Repository<T extends BaseModel> {
     try {
       return (await this.repository.save(model)) as unknown as T
     } catch (error: any) {
-      if (error?.code === '23505') {
+      if (isDuplicateKeyError(error)) {
         throw new AlreadyExistError()
       }
 
@@ -131,7 +142,7 @@ export abstract class Repository<T extends BaseModel> {
     try {
       return this.repository.save(models) as unknown as T[]
     } catch (error: any) {
-      if (error?.code === '23505') {
+      if (isDuplicateKeyError(error)) {
         throw new AlreadyExistError()
       }
 
@@ -164,7 +175,7 @@ export abstract class Repository<T extends BaseModel> {
 
       return saved as unknown as T
     } catch (error: any) {
-      if (error?.code === '23505') {
+      if (isDuplicateKeyError(error)) {
         throw new AlreadyExistError()
       }
 
@@ -193,7 +204,7 @@ export abstract class Repository<T extends BaseModel> {
     try {
       await this.repository.save(data)
     } catch (error: any) {
-      if (error?.code === '23505') {
+      if (isDuplicateKeyError(error)) {
         throw new AlreadyExistError()
       }
 

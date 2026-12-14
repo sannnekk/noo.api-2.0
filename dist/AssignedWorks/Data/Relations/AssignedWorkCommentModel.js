@@ -9,7 +9,7 @@ var __metadata = (this && this.__metadata) || function (k, v) {
 };
 import { Model } from '../../../Core/Data/Model.js';
 import * as ULID from '../../../Core/Data/Ulid.js';
-import { Column, Entity, ManyToOne, RelationId } from 'typeorm';
+import { Column, Entity, Index, ManyToOne, RelationId } from 'typeorm';
 import { WorkTaskModel } from '../../../Works/Data/Relations/WorkTaskModel.js';
 import { AssignedWorkModel } from '../AssignedWorkModel.js';
 import { config } from '../../../config.js';
@@ -85,6 +85,7 @@ __decorate([
 ], AssignedWorkCommentModel.prototype, "assignedWork", void 0);
 AssignedWorkCommentModel = __decorate([
     Entity('assigned_work_comment'),
+    Index('UQ_awc_work_task', ['assignedWork', 'task'], { unique: true }),
     __metadata("design:paramtypes", [Object])
 ], AssignedWorkCommentModel);
 export { AssignedWorkCommentModel };
