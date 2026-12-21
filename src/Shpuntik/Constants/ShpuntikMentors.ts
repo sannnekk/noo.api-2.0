@@ -15,6 +15,7 @@ export const SHPUNTIK_ALLOWED_MENTOR_EMAILS: readonly string[] = [
   'vasilieva31viktoria@yandex.ru',
   'mchichvarkina@bk.ru',
   'kanatovaarina000@mail.ru',
+  'marygrishkovets@icloud.com',
 ]
 
 export function isShpuntikAllowedMentorEmail(

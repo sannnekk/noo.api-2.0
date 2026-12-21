@@ -29,10 +29,9 @@ export class AiResponseParser {
         .replace(/\s*```$/, '')
 
       const parsed = JSON.parse(json)
-      const score = Number(parsed?.score)
       const feedback = parsed?.feedback
 
-      if (!Number.isFinite(score) || typeof feedback !== 'string') {
+      if (typeof feedback !== 'string') {
         throw new Error('Invalid response shape')
       }
 
@@ -49,6 +48,18 @@ export class AiResponseParser {
           detailedScore,
           feedback: markdownToDelta(feedback),
         }
+      }
+
+      // the model sometimes omits "score" after a long feedback: take it from the feedback
+      const rawScore = parsed?.score
+      const score =
+        typeof rawScore === 'number' ||
+        (typeof rawScore === 'string' && rawScore.trim() !== '')
+          ? Number(rawScore)
+          : this.scoreFromFeedback(feedback)
+
+      if (score === null || !Number.isFinite(score)) {
+        throw new Error('Invalid response shape')
       }
 
       return {
@@ -83,6 +94,19 @@ export class AiResponseParser {
       acc[criterion.code] = this.clamp(value, criterion.maxScore)
       return acc
     }, {} as DetailedScore)
+  }
+
+  /**
+   * Takes the last "балл Z" from the feedback, e.g. "Зачтено 2 ЭО из 3, балл 2"
+   */
+  private scoreFromFeedback(feedback: string): number | null {
+    const matches = [...feedback.matchAll(/балл(?:а|ов)?\s*[:=—–-]?\s*(\d+)/gi)]
+
+    if (!matches.length) {
+      return null
+    }
+
+    return Number(matches[matches.length - 1][1])
   }
 
   private clamp(value: number, max: number): number {
