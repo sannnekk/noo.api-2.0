@@ -46,7 +46,7 @@ export const CoreDataSource = new DataSource({
   type: 'mysql',
   driver: mysql2,
   extra: {
-    connectionLimit: 10,
+    connectionLimit: Number(process.env.DB_CONNECTION_LIMIT) || 10,
     waitForConnections: true,
   },
   host: process.env.DB_HOST,
